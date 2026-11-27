@@ -1,19 +1,10 @@
 "use client";
 
-import { Avatar, Box, Flex } from "@chakra-ui/react";
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  useScroll,
-  useTransform,
-  Variants,
-} from "framer-motion";
-import Link from "next/link";
-import { useEffect, useState } from "react";
-
-const MotionFlex = motion.create(Flex);
-const MotionBox = motion.create(Box);
+import { Box, chakra, Flex, Text } from "@chakra-ui/react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LuMenu, LuX } from "react-icons/lu";
+import ThemeToggle from "./ThemeToggle";
 
 const navItems = [
   { id: "section1", href: "#section1", label: "About" },
@@ -22,323 +13,337 @@ const navItems = [
   { id: "section4", href: "#section4", label: "Contact" },
 ];
 
-// Animated hamburger / close icon
-const MenuIcon = ({ isOpen }: { isOpen: boolean }) => (
-  <Box w="24px" h="18px" position="relative" cursor="pointer">
-    {[0, 1, 2].map((i) => (
-      <motion.span
-        key={i}
-        style={{
-          display: "block",
-          position: "absolute",
-          height: "2px",
-          width: "100%",
-          background: "#AD49E1",
-          borderRadius: "2px",
-          left: 0,
-          transformOrigin: "center",
-        }}
-        animate={
-          isOpen
-            ? {
-                top: i === 0 ? "8px" : i === 2 ? "8px" : "8px",
-                rotate: i === 0 ? 45 : i === 2 ? -45 : 0,
-                opacity: i === 1 ? 0 : 1,
-              }
-            : {
-                top: i === 0 ? "0px" : i === 1 ? "8px" : "16px",
-                rotate: 0,
-                opacity: 1,
-              }
-        }
-        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-      />
-    ))}
-  </Box>
-);
+/** Sections observed for the active highlight. `automation` belongs to Projects. */
+const SPY: Record<string, string> = {
+  section1: "section1",
+  section2: "section2",
+  section3: "section3",
+  automation: "section3",
+  section4: "section4",
+};
+
+const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const IconBtn = chakra("button", {
+  base: {
+    display: "grid",
+    placeItems: "center",
+    w: "44px",
+    h: "44px",
+    borderRadius: "full",
+    color: "accent.fg",
+    fontSize: "22px",
+    cursor: "pointer",
+    _hover: { bg: "accent.subtle" },
+  },
+});
 
 const Header = () => {
-  const prefersReducedMotion = useReducedMotion();
-  const [activeSection, setActiveSection] = useState("section1");
-  const [isScrolled, setIsScrolled] = useState(false);
+  const reduced = useReducedMotion();
+  const [active, setActive] = useState("section1");
+  const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const { scrollY } = useScroll();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
-  const boxShadow = useTransform(
-    scrollY,
-    [0, 80],
-    ["0 0 0 rgba(0,0,0,0)", "0 4px 24px rgba(173,73,225,0.10)"],
-  );
-
+  // Elevated look once the page scrolls
   useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 20);
-      const sections = navItems.map((item) => document.getElementById(item.id));
-      const scrollPos = window.scrollY + 120;
-      for (let i = sections.length - 1; i >= 0; i--) {
-        const section = sections[i];
-        if (section && section.offsetTop <= scrollPos) {
-          setActiveSection(navItems[i].id);
-          break;
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Scroll-spy: the section crossing the middle band of the viewport is active
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) setActive(SPY[entry.target.id]);
         }
+      },
+      { rootMargin: "-45% 0px -50% 0px" },
+    );
+    Object.keys(SPY).forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    menuButtonRef.current?.focus();
+  }, []);
+
+  // Mobile menu: lock page scroll, focus first item, trap Tab, close on Escape
+  useEffect(() => {
+    if (!menuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const panel = panelRef.current;
+    panel?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeMenu();
+        return;
+      }
+      if (e.key !== "Tab" || !panel) return;
+      const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  // Close menu on resize to desktop
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth >= 768) setMenuOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKey);
     };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+  }, [menuOpen, closeMenu]);
+
+  // Close the menu if the screen grows to desktop width
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onChange = () => {
+      if (mq.matches) setMenuOpen(false);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  const handleNavClick = (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    id: string,
-  ) => {
+  const goTo = (e: React.MouseEvent<HTMLAnchorElement>, id: string) => {
     e.preventDefault();
     setMenuOpen(false);
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-  };
-
-  // Animation variants
-  const navContainerVariants: Variants = {
-    hidden: {},
-    visible: {
-      transition: {
-        staggerChildren: prefersReducedMotion ? 0 : 0.08,
-        delayChildren: 0.4,
-      },
-    },
-  };
-
-  const navItemVariants: Variants = {
-    hidden: { opacity: 0, y: prefersReducedMotion ? 0 : -12 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] },
-    },
-  };
-
-  const logoVariants: Variants = {
-    hidden: {
-      opacity: 0,
-      scale: prefersReducedMotion ? 1 : 0.7,
-      rotate: prefersReducedMotion ? 0 : -20,
-    },
-    visible: {
-      opacity: 1,
-      scale: 1,
-      rotate: 0,
-      transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.1 },
-    },
-  };
-
-  // Mobile drawer variants
-  const drawerVariants: Variants = {
-    hidden: {
-      opacity: 0,
-      y: prefersReducedMotion ? 0 : -16,
-      pointerEvents: "none" as const,
-    },
-    visible: {
-      opacity: 1,
-      y: 0,
-      pointerEvents: "auto" as const,
-      transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] },
-    },
-    exit: {
-      opacity: 0,
-      y: prefersReducedMotion ? 0 : -10,
-      pointerEvents: "none" as const,
-      transition: { duration: 0.2, ease: "easeIn" },
-    },
-  };
-
-  const mobileNavItemVariants: Variants = {
-    hidden: { opacity: 0, x: prefersReducedMotion ? 0 : -20 },
-    visible: (i: number) => ({
-      opacity: 1,
-      x: 0,
-      transition: {
-        delay: prefersReducedMotion ? 0 : i * 0.07,
-        duration: 0.35,
-        ease: [0.22, 1, 0.36, 1],
-      },
-    }),
+    document.getElementById(id)?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" });
+    history.replaceState(null, "", `#${id}`);
   };
 
   return (
     <>
-      <MotionFlex
-        justify="space-between"
-        alignItems="center"
-        px={{ base: "1.5rem", sm: "2rem", md: "4rem", lg: "8rem" }}
-        py="1.5rem"
+      <Box
+        as="header"
         position="sticky"
         top="0"
         zIndex="100"
-        style={{ boxShadow }}
-        backgroundColor={
-          isScrolled ? "rgba(226, 236, 222, 0.88)" : "rgba(226, 236, 222, 0.6)"
-        }
-        backdropFilter={isScrolled ? "blur(14px)" : "blur(4px)"}
-        initial="hidden"
-        animate="visible"
+        pt="calc(0.625rem + env(safe-area-inset-top))"
+        px={{ base: "max(0.75rem, env(safe-area-inset-left))", md: "1.5rem" }}
       >
-        {/* Logo */}
-        <motion.div variants={logoVariants}>
-          <motion.div
-            whileHover={prefersReducedMotion ? {} : { scale: 1.1, rotate: 5 }}
-            whileTap={prefersReducedMotion ? {} : { scale: 0.95 }}
-            transition={{ type: "spring", stiffness: 400, damping: 15 }}
-            style={{ cursor: "pointer" }}
+        <Flex
+          as="nav"
+          aria-label="Main"
+          maxW="1200px"
+          mx="auto"
+          h="64px"
+          px={{ base: "2.5", md: "3" }}
+          align="center"
+          justify="space-between"
+          gap="3"
+          borderRadius="full"
+          border="1px solid"
+          borderColor="navbar.border"
+          // phones: solid bar, no backdrop blur (blur was a major main-thread cost)
+          bg={{ base: "navbar.drawer", md: scrolled ? "navbar.scrolled" : "navbar.bg" }}
+          backdropFilter={{ base: "none", md: "blur(14px)" }}
+          boxShadow={scrolled ? "elev.md" : "elev.sm"}
+          transition="background-color 0.3s ease, box-shadow 0.3s ease"
+        >
+          {/* Logo */}
+          <chakra.a
+            href="#section1"
+            onClick={(e) => goTo(e, "section1")}
+            aria-label="EL, Edijoy Lejas: back to top"
+            display="grid"
+            placeItems="center"
+            w="44px"
+            h="44px"
+            borderRadius="full"
+            flexShrink={0}
+            bg="linear-gradient(135deg, {colors.accent.solid}, {colors.accent.brand} 55%, {colors.warm.solid})"
+            color="white"
+            fontFamily="heading"
+            fontWeight="600"
+            fontSize="16px"
+            boxShadow="elev.sm"
+            transition="transform 0.2s ease"
+            _hover={{ transform: "rotate(-6deg) scale(1.05)" }}
           >
-            <Avatar.Root>
-              <Avatar.Fallback name="Edijoy Lejas" />
-            </Avatar.Root>
-          </motion.div>
-        </motion.div>
+            EL
+          </chakra.a>
 
-        {/* Desktop nav */}
-        <MotionFlex
-          display={{ base: "none", md: "flex" }}
-          gap="8"
-          variants={navContainerVariants}
-        >
-          {navItems.map((item) => {
-            const isActive = activeSection === item.id;
-            return (
-              <MotionBox key={item.id} variants={navItemVariants}>
-                <Link
-                  href={item.href}
-                  onClick={(e) => handleNavClick(e, item.id)}
-                  style={{ textDecoration: "none" }}
-                >
-                  <motion.div
-                    style={{ position: "relative" }}
-                    whileHover={prefersReducedMotion ? {} : { y: -2 }}
-                    transition={{ type: "spring", stiffness: 400, damping: 20 }}
+          {/* Desktop links */}
+          <Flex as="ul" display={{ base: "none", md: "flex" }} gap="1" listStyleType="none" m="0" p="0">
+            {navItems.map((item) => {
+              const isActive = active === item.id;
+              return (
+                <li key={item.id} style={{ position: "relative" }}>
+                  {isActive && (
+                    <motion.span
+                      layoutId="nav-pill"
+                      aria-hidden
+                      transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 }}
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        borderRadius: 999,
+                        background: "var(--chakra-colors-accent-subtle)",
+                        border: "1px solid var(--chakra-colors-accent-border)",
+                      }}
+                    />
+                  )}
+                  <chakra.a
+                    href={item.href}
+                    onClick={(e) => goTo(e, item.id)}
+                    aria-current={isActive ? "location" : undefined}
+                    position="relative"
+                    display="inline-flex"
+                    alignItems="center"
+                    minH="44px"
+                    px={{ md: "3", lg: "4" }}
+                    borderRadius="full"
+                    textStyle="label"
+                    fontSize={{ md: "16px", lg: "17px" }}
+                    color={isActive ? "accent.fg" : "text.section"}
+                    transition="color 0.2s ease"
+                    _hover={{ color: "accent.fg" }}
                   >
-                    <Box
-                      fontFamily="var(--font-heading)"
-                      fontSize={{ md: "15px", lg: "18px" }}
-                      letterSpacing="2px"
-                      fontWeight="600"
-                      color={isActive ? "#8B2FC9" : "#AD49E1"}
-                      position="relative"
-                      pb="1"
-                    >
-                      {item.label}
-                      <motion.div
-                        style={{
-                          position: "absolute",
-                          bottom: 0,
-                          left: 0,
-                          height: "2px",
-                          background:
-                            "linear-gradient(90deg, #AD49E1, #D17EF5)",
-                          borderRadius: "2px",
-                          originX: 0,
-                        }}
-                        initial={{ scaleX: 0 }}
-                        animate={
-                          prefersReducedMotion
-                            ? {}
-                            : { scaleX: isActive ? 1 : 0 }
-                        }
-                        whileHover={prefersReducedMotion ? {} : { scaleX: 1 }}
-                        transition={{ duration: 0.25, ease: "easeOut" }}
-                      />
-                    </Box>
-                  </motion.div>
-                </Link>
-              </MotionBox>
-            );
-          })}
-        </MotionFlex>
+                    {item.label}
+                  </chakra.a>
+                </li>
+              );
+            })}
+          </Flex>
 
-        {/* Hamburger button — mobile only */}
-        <Box
-          display={{ base: "flex", md: "none" }}
-          alignItems="center"
-          justifyContent="center"
-          w="40px"
-          h="40px"
-          cursor="pointer"
-          onClick={() => setMenuOpen((prev) => !prev)}
-          aria-label={menuOpen ? "Close menu" : "Open menu"}
-        >
-          <MenuIcon isOpen={menuOpen} />
-        </Box>
-      </MotionFlex>
+          <Flex align="center" gap="1">
+            <Box display={{ base: "none", md: "block" }}>
+              <ThemeToggle />
+            </Box>
+            <IconBtn
+              ref={menuButtonRef}
+              type="button"
+              display={{ base: "grid", md: "none" }}
+              aria-label="Open menu"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-menu"
+              onClick={() => setMenuOpen(true)}
+            >
+              <LuMenu aria-hidden />
+            </IconBtn>
+          </Flex>
+        </Flex>
+      </Box>
 
-      {/* Mobile drawer */}
+      {/* Mobile slide-in menu */}
       <AnimatePresence>
         {menuOpen && (
-          <motion.div
-            key="mobile-menu"
-            variants={drawerVariants}
-            initial="hidden"
-            animate="visible"
-            exit="exit"
-            style={{
-              position: "fixed",
-              top: "72px", // below the header
-              left: 0,
-              right: 0,
-              zIndex: 99,
-              backgroundColor: "rgba(226, 236, 222, 0.97)",
-              backdropFilter: "blur(16px)",
-              borderBottom: "1px solid rgba(173,73,225,0.15)",
-              padding: "1.5rem 2rem 2rem",
-              boxShadow: "0 8px 32px rgba(173,73,225,0.10)",
-            }}
-          >
-            <Flex flexDirection="column" gap="6">
-              {navItems.map((item, i) => {
-                const isActive = activeSection === item.id;
-                return (
-                  <motion.div
-                    key={item.id}
-                    custom={i}
-                    variants={mobileNavItemVariants}
-                    initial="hidden"
-                    animate="visible"
-                  >
-                    <Link
-                      href={item.href}
-                      onClick={(e) => handleNavClick(e, item.id)}
-                      style={{ textDecoration: "none" }}
+          <>
+            <motion.div
+              key="overlay"
+              aria-hidden
+              onClick={closeMenu}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 110,
+                background: "var(--chakra-colors-surface-overlay)",
+              }}
+            />
+            <motion.div
+              key="panel"
+              ref={panelRef}
+              id="mobile-menu"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu"
+              initial={reduced ? { opacity: 0 } : { x: "100%" }}
+              animate={reduced ? { opacity: 1 } : { x: 0 }}
+              exit={reduced ? { opacity: 0 } : { x: "100%" }}
+              transition={{ duration: reduced ? 0.15 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+              style={{
+                position: "fixed",
+                top: 0,
+                right: 0,
+                zIndex: 120,
+                height: "100dvh",
+                width: "min(86vw, 360px)",
+                display: "flex",
+                flexDirection: "column",
+                padding:
+                  "calc(1rem + env(safe-area-inset-top)) calc(1.25rem + env(safe-area-inset-right)) calc(1.25rem + env(safe-area-inset-bottom)) 1.25rem",
+                background: "var(--chakra-colors-navbar-drawer)",
+                borderLeft: "1px solid var(--chakra-colors-navbar-border)",
+                boxShadow: "var(--chakra-shadows-elev-lg)",
+              }}
+            >
+              <Flex justify="space-between" align="center" mb="6">
+                <Text textStyle="eyebrow" color="text.muted">
+                  Menu
+                </Text>
+                <IconBtn type="button" aria-label="Close menu" onClick={closeMenu}>
+                  <LuX aria-hidden />
+                </IconBtn>
+              </Flex>
+
+              <Flex as="ul" direction="column" gap="1" listStyleType="none" m="0" p="0">
+                {navItems.map((item, i) => {
+                  const isActive = active === item.id;
+                  return (
+                    <motion.li
+                      key={item.id}
+                      initial={{ opacity: 0, x: reduced ? 0 : 16 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: reduced ? 0 : 0.06 * i + 0.08, duration: 0.25 }}
                     >
-                      <Box
-                        fontFamily="var(--font-heading)"
+                      <chakra.a
+                        href={item.href}
+                        onClick={(e) => goTo(e, item.id)}
+                        aria-current={isActive ? "location" : undefined}
+                        display="flex"
+                        alignItems="center"
+                        minH="52px"
+                        px="4"
+                        borderRadius="control"
+                        fontFamily="heading"
                         fontSize="20px"
-                        letterSpacing="2px"
-                        fontWeight="600"
-                        color={isActive ? "#8B2FC9" : "#AD49E1"}
-                        py="0.5rem"
-                        borderBottom={
-                          isActive
-                            ? "2px solid #AD49E1"
-                            : "2px solid transparent"
-                        }
-                        transition="all 0.2s ease"
-                        _hover={{ color: "#8B2FC9", pl: "4px" }}
+                        fontWeight="500"
+                        color={isActive ? "accent.fg" : "text.title"}
+                        bg={isActive ? "accent.subtle" : "transparent"}
+                        _hover={{ bg: "accent.subtle", color: "accent.fg" }}
                       >
                         {item.label}
-                      </Box>
-                    </Link>
-                  </motion.div>
-                );
-              })}
-            </Flex>
-          </motion.div>
+                      </chakra.a>
+                    </motion.li>
+                  );
+                })}
+              </Flex>
+
+              <Flex
+                mt="auto"
+                pt="5"
+                borderTop="1px solid"
+                borderColor="line.subtle"
+                align="center"
+                justify="space-between"
+              >
+                <Text textStyle="label" color="text.muted">
+                  Theme
+                </Text>
+                <ThemeToggle />
+              </Flex>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </>

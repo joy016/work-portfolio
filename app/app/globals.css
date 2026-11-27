@@ -1,9 +1,18 @@
 @import "tailwindcss";
 
+/* Fallback colors for before Chakra's CSS variables load (match theme.ts surface.page / text.strong) */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f7f8f2;
+  --foreground: #221c2e;
+  --nav-offset: 96px; /* sticky navbar height + gap, used for anchor scrolling */
   color-scheme: light only; /* 👈 prevents Chrome Android force dark */
+}
+
+/* next-themes adds `dark` to <html> before first paint */
+:root.dark {
+  --background: #141118;
+  --foreground: #eeeaf3;
+  color-scheme: dark; /* native scrollbars / form controls follow the theme */
 }
 
 @theme inline {
@@ -13,9 +22,197 @@
   --font-mono: var(--font-geist-mono);
 }
 
+html {
+  scroll-padding-top: var(--nav-offset);
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-text), system-ui, sans-serif;
   margin: 0;
+  min-height: 100dvh;
+  /* clip (not hidden) keeps position: sticky working; guards against any stray horizontal overflow */
+  overflow-x: clip;
+}
+
+/* ── Unified page background: soft color blobs on a fixed layer ──────────── */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  /* Own compositor layer: painted once instead of on every style/layout pass
+     (this layer was the biggest main-thread cost in Lighthouse). */
+  transform: translateZ(0);
+  will-change: transform;
+  contain: strict;
+  background:
+    radial-gradient(40rem 32rem at 8% 6%, var(--chakra-colors-blob-sage), transparent 70%),
+    radial-gradient(36rem 30rem at 96% 18%, var(--chakra-colors-blob-lilac), transparent 70%),
+    radial-gradient(30rem 26rem at 88% 92%, var(--chakra-colors-blob-peach), transparent 70%),
+    radial-gradient(34rem 28rem at 4% 78%, var(--chakra-colors-blob-lilac), transparent 70%);
+}
+/* Smaller screens: fewer, smaller blobs to keep scrolling smooth */
+@media (max-width: 767px) {
+  body::before {
+    background:
+      radial-gradient(22rem 18rem at 0% 0%, var(--chakra-colors-blob-sage), transparent 70%),
+      radial-gradient(20rem 18rem at 100% 40%, var(--chakra-colors-blob-lilac), transparent 70%);
+  }
+}
+
+/* ── Polish ──────────────────────────────────────────────────────────────── */
+::selection {
+  background: var(--chakra-colors-accent-muted, #e2ccf7);
+  color: var(--chakra-colors-text-strong, #221c2e);
+}
+
+html {
+  scrollbar-color: var(--chakra-colors-accent-border) transparent;
+  scrollbar-width: thin;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--chakra-colors-accent-border);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--chakra-colors-accent-fg);
+  background-clip: padding-box;
+}
+
+/* One consistent keyboard focus ring (mouse clicks don't show it) */
+:where(a, button, [role="button"], [role="tab"], input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--chakra-colors-accent-fg);
+  outline-offset: 3px;
+}
+
+/* Skip link: visible only when focused */
+.skip-link {
+  position: fixed;
+  left: 16px;
+  top: -64px;
+  z-index: 1000;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--chakra-colors-accent-solid);
+  color: var(--chakra-colors-accent-contrast);
+  font: 600 16px/1 var(--font-body);
+  letter-spacing: 0.06em;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: calc(12px + env(safe-area-inset-top));
+}
+
+/* Short color cross-fade, only while the toggle is switching themes
+   (ThemeToggle adds/removes this class) and only if motion is allowed. */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-transition,
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after {
+    transition:
+      background-color 0.3s ease,
+      color 0.3s ease,
+      border-color 0.3s ease,
+      box-shadow 0.3s ease,
+      fill 0.3s ease !important;
+  }
+}
+
+/* ── Hero motion (all disabled for reduced motion) ──────────────────────── */
+@keyframes hero-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+/* Pulse ring uses transform/opacity only (runs on the compositor, no repaints) */
+@keyframes status-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+@keyframes cue-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(6px);
+    opacity: 0.5;
+  }
+}
+/* Hero entrance in pure CSS: plays from the server-rendered HTML without
+   waiting for JavaScript, so the first paint (and LCP) isn't delayed. */
+@keyframes hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+@keyframes hero-enter-img {
+  from {
+    transform: scale(0.96);
+  }
+}
+.hero-enter {
+  animation: hero-enter 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hero-enter-img {
+  animation: hero-enter-img 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hero-float {
+  animation: hero-float 6s ease-in-out infinite;
+}
+.status-dot {
+  position: relative;
+}
+.status-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--chakra-colors-status-success);
+  animation: status-pulse 1.8s ease-out infinite;
+}
+.cue-bob {
+  animation: cue-bob 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-enter,
+  .hero-enter-img,
+  .hero-float,
+  .status-dot::after,
+  .cue-bob {
+    animation: none;
+  }
 }
